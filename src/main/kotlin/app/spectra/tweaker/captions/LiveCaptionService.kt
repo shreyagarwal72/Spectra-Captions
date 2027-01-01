@@ -9,9 +9,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.core.content.res.ResourcesCompat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
@@ -134,11 +144,11 @@ class LiveCaptionService : Service() {
                             val rms = kotlin.math.sqrt(energySum.toDouble() / count)
                             val json = session.push(floatBuf, count)
                             val partial = applyEvents(json, committed)
-                            val display = (committed.toString() + if (partial.isNotBlank()) " $partial" else "").trim()
-                            if (display.isNotBlank()) {
+                            val committedText = committed.toString().trim()
+                            if (committedText.isNotBlank() || partial.isNotBlank()) {
                                 lastSpeechMs = System.currentTimeMillis()
                                 showingMusicTag = false
-                                show(display)
+                                showCaption(committedText, partial.trim())
                             } else if (rms > 350.0 && System.currentTimeMillis() - lastSpeechMs > 2500L && !showingMusicTag) {
                                 showingMusicTag = true
                                 show("\u266A [Music / Audio]")
@@ -196,9 +206,42 @@ class LiveCaptionService : Service() {
         return partial.toString()
     }
 
+    private fun isSystemDark(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun overlayTextColor(): Int =
+        if (isSystemDark()) Color.rgb(242, 243, 245) else Color.rgb(27, 29, 34)
+
     private fun show(text: String) {
         main.post {
+            captionView?.setTextColor(overlayTextColor())
             captionView?.text = text.takeLast(MAX_CHARS)
+        }
+    }
+
+    private fun showCaption(committed: String, partial: String) {
+        main.post {
+            val view = captionView ?: return@post
+            val baseColor = overlayTextColor()
+            val mutedColor = Color.argb(
+                (Color.alpha(baseColor) * 0.58f).toInt(),
+                Color.red(baseColor),
+                Color.green(baseColor),
+                Color.blue(baseColor),
+            )
+            val fullCommitted = if (committed.length > MAX_CHARS) committed.takeLast(MAX_CHARS) else committed
+            val builder = SpannableStringBuilder()
+            if (fullCommitted.isNotEmpty()) {
+                builder.append(fullCommitted)
+                builder.setSpan(ForegroundColorSpan(baseColor), 0, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (partial.isNotEmpty()) {
+                if (builder.isNotEmpty()) builder.append(' ')
+                val start = builder.length
+                builder.append(partial)
+                builder.setSpan(ForegroundColorSpan(mutedColor), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            view.text = builder
         }
     }
 
@@ -208,28 +251,63 @@ class LiveCaptionService : Service() {
     }
 
     private var expandedLines = false
-    private var closeView: TextView? = null
+    private var closeView: View? = null
+    private var closeIconView: ImageView? = null
+    private var handleView: View? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun pxToDp(value: Int) = (value / resources.displayMetrics.density).toInt()
 
-    /** Applies size, colour and position from [CaptionPrefs] to the floating box. */
+    /** Applies size, pure tonal surface (no borders) and position from [CaptionPrefs]. */
     private fun applyOverlayPrefs() {
         val box = overlay as? LinearLayout ?: return
         val params = overlayParams ?: return
         val p = CaptionPrefs.prefs(this)
         val metrics = resources.displayMetrics
         val baseLines = CaptionPrefs.maxLines(p)
+        val dark = isSystemDark()
+        val locked = CaptionPrefs.locked(p)
+        val fg = overlayTextColor()
+
         captionView?.apply {
             textSize = CaptionPrefs.textSp(p)
             maxLines = if (expandedLines) maxOf(baseLines + 3, 5) else baseLines
+            setTextColor(fg)
         }
+        handleView?.visibility = if (locked) View.GONE else View.VISIBLE
+        (handleView?.background as? GradientDrawable)?.setColor(
+            if (dark) Color.argb(56, 255, 255, 255) else Color.argb(46, 0, 0, 0),
+        )
+        box.setPadding(dp(16), if (locked) dp(14) else dp(8), dp(14), dp(14))
+
         closeView?.visibility = if (CaptionPrefs.showClose(p)) View.VISIBLE else View.GONE
+        val closeBgColor = if (dark) Color.argb(26, 255, 255, 255) else Color.argb(18, 0, 0, 0)
+        val closeRippleColor = if (dark) Color.argb(48, 255, 255, 255) else Color.argb(32, 0, 0, 0)
+        closeView?.background = RippleDrawable(
+            ColorStateList.valueOf(closeRippleColor),
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(closeBgColor)
+            },
+            null,
+        )
+        closeIconView?.setColorFilter(
+            Color.argb((255 * 0.88f).toInt(), Color.red(fg), Color.green(fg), Color.blue(fg)),
+        )
+
+        val surfaceRgb = if (dark) Triple(27, 29, 34) else Triple(239, 241, 245)
         (box.background as? GradientDrawable)?.apply {
-            setColor(Color.argb((CaptionPrefs.opacity(p) * 255).toInt(), 20, 20, 24))
-            setStroke((1f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.argb(48, 255, 255, 255))
+            setColor(
+                Color.argb(
+                    (CaptionPrefs.opacity(p) * 255).toInt(),
+                    surfaceRgb.first,
+                    surfaceRgb.second,
+                    surfaceRgb.third,
+                ),
+            )
+            setStroke(0, Color.TRANSPARENT)
         }
         params.width = metrics.widthPixels * CaptionPrefs.widthPct(p) / 100
         when (CaptionPrefs.anchor(p)) {
@@ -260,29 +338,64 @@ class LiveCaptionService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun showOverlay() {
         val density = resources.displayMetrics.density
+        val font = runCatching {
+            ResourcesCompat.getFont(this, R.font.google_sans_flex_variable)
+        }.getOrNull() ?: Typeface.DEFAULT
+
+        val handle = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(56, 255, 255, 255))
+                cornerRadius = 2 * density
+            }
+        }
+        val handleRow = FrameLayout(this).apply {
+            setPadding(0, 0, 0, dp(8))
+            addView(
+                handle,
+                FrameLayout.LayoutParams(dp(32), dp(4), Gravity.CENTER_HORIZONTAL),
+            )
+        }
+
         val text = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 16f
+            setTextColor(overlayTextColor())
+            textSize = 15f
             maxLines = 3
+            typeface = font
+            setLineSpacing(0f, 1.25f)
             this.text = "Loading speech model\u2026"
         }
-        val close = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            this.text = "\u2715"
+
+        val closeIcon = ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }
+        val close = FrameLayout(this).apply {
             contentDescription = "Stop Live Caption"
-            setPadding(dp(14), dp(4), dp(4), dp(4))
+            addView(closeIcon, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
             setOnClickListener { stopSelf() }
         }
+
+        val contentRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            })
+            addView(close, LinearLayout.LayoutParams(dp(32), dp(32)))
+        }
+
         val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            elevation = 8 * density
             layoutTransition = android.animation.LayoutTransition()
-            setPadding(dp(18), dp(12), dp(12), dp(12))
+            setPadding(dp(16), dp(8), dp(14), dp(14))
             background = GradientDrawable().apply {
-                setColor(Color.argb(225, 20, 20, 24))
+                setColor(Color.argb(240, 27, 29, 34))
                 cornerRadius = 24 * density
             }
-            addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(close)
+            addView(handleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(contentRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val params = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dp(32),
@@ -355,6 +468,8 @@ class LiveCaptionService : Service() {
         overlayParams = params
         captionView = text
         closeView = close
+        closeIconView = closeIcon
+        handleView = handleRow
         applyOverlayPrefs()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { applyOverlayPrefs() } }
         prefListener = listener
@@ -393,6 +508,8 @@ class LiveCaptionService : Service() {
         overlayParams = null
         captionView = null
         closeView = null
+        closeIconView = null
+        handleView = null
         super.onDestroy()
     }
 

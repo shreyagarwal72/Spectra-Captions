@@ -769,26 +769,58 @@ private fun CaptionPreviewCard(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth(widthPct / 100f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(20, 20, 24).copy(alpha = opacity))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(27, 29, 34).copy(alpha = opacity))
+                    .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
             ) {
-                Text(
-                    text = "Live captions appear here as media plays on your device.",
-                    color = Color.White,
-                    fontSize = textSp.sp,
-                    lineHeight = (textSp * 1.3f).sp,
-                    maxLines = maxLines,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (showClose) {
-                    Text("✕", color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp)
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = androidx.compose.ui.text.buildAnnotatedString {
+                            append("Audio stays on your device while")
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(242, 243, 245).copy(alpha = 0.58f)))
+                            append(" captions update live…")
+                            pop()
+                        },
+                        color = Color(242, 243, 245),
+                        fontSize = textSp.sp,
+                        lineHeight = (textSp * 1.25f).sp,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showClose) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
