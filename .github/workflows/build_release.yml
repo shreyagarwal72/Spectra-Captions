@@ -1,0 +1,78 @@
+name: Build Spectra Captions APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: captions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build APKs (arm64-v8a & armeabi-v7a)
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          mkdir -p out
+          if [ -n "$SIGNING_KEY" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/signing.keystore"
+            for ABI in arm64-v8a armeabi-v7a; do
+              ./gradlew :assembleRelease -PCAPTIONS_ABI="$ABI" \
+                -PRELEASE_STORE_FILE="$RUNNER_TEMP/signing.keystore" \
+                -PRELEASE_STORE_PASSWORD="$KEY_STORE_PASSWORD" \
+                -PRELEASE_KEY_ALIAS="$KEY_ALIAS" \
+                -PRELEASE_KEY_PASSWORD="$KEY_PASSWORD"
+              cp build/outputs/apk/release/*.apk "out/Spectra-Captions-${ABI}-release.apk"
+            done
+          else
+            echo "::warning::Signing secrets not set yet (SIGNING_KEY, ALIAS, KEY_STORE_PASSWORD, KEY_PASSWORD). Building unsigned debug APK for verification only."
+            ./gradlew :assembleDebug -PCAPTIONS_ABI=arm64-v8a
+            cp build/outputs/apk/debug/*.apk "out/Spectra-Captions-arm64-v8a-debug.apk"
+          fi
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: Spectra-Captions-APKs
+          path: out/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ls out/*-release.apk >/dev/null 2>&1; then
+            gh release create "$TAG" out/*-release.apk \
+              --title "Spectra Captions $TAG" \
+              --notes "Standalone live captions add-on compatible with all versions of Spectra (signed with the same release key)." \
+              --generate-notes
+          else
+            echo "::error::Refusing to publish release without signed release APKs."
+            exit 1
+          fi

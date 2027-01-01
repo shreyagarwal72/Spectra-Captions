@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <queries>
+        <package android:name="com.spectra.tweaker" />
         <package android:name="app.spectra.tweaker" />
     </queries>
 
