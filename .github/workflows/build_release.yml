@@ -57,6 +57,7 @@ jobs:
           export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
           export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="-C target-feature=+neon"
 
           git clone https://github.com/dkaraush/tinyasr.git "$RUNNER_TEMP/tinyasr"
           cd "$RUNNER_TEMP/tinyasr"
