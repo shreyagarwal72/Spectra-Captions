@@ -14,10 +14,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -289,15 +300,51 @@ private fun CaptionAddonScreen() {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Hero card
+            // Hero card with subtle breathing ambient glow when active
             item(key = "hero") {
-                val heroBg = if (running) scheme.primaryContainer else scheme.surfaceContainerHigh
-                val heroFg = if (running) scheme.onPrimaryContainer else scheme.onSurface
+                val heroBg by animateColorAsState(
+                    targetValue = if (running) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    animationSpec = tween(320),
+                    label = "hero_bg",
+                )
+                val heroFg by animateColorAsState(
+                    targetValue = if (running) scheme.onPrimaryContainer else scheme.onSurface,
+                    animationSpec = tween(320),
+                    label = "hero_fg",
+                )
+                val glowTransition = rememberInfiniteTransition(label = "hero_glow")
+                val glowAlpha by glowTransition.animateFloat(
+                    initialValue = 0.08f,
+                    targetValue = 0.22f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(2200, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "hero_glow_alpha",
+                )
+                val glowColor = scheme.primary
                 Surface(
                     color = heroBg,
                     contentColor = heroFg,
                     shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (running) {
+                                Modifier.drawBehind {
+                                    drawRoundRect(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(glowColor.copy(alpha = glowAlpha), Color.Transparent),
+                                            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.1f),
+                                            radius = size.width * 0.85f,
+                                        ),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()),
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -391,7 +438,11 @@ private fun CaptionAddonScreen() {
             item(key = "tab_content") {
                 AnimatedContent(
                     targetState = tab,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { dir * it / 8 })
+                            .togetherWith(fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -dir * it / 12 })
+                    },
                     label = "caption_tab",
                 ) { activeTab ->
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

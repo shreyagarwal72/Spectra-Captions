@@ -250,7 +250,22 @@ class LiveCaptionService : Service() {
                 builder.setSpan(ForegroundColorSpan(mutedColor), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             view.text = builder
+            pulseOverlayGlow(partial.isNotEmpty())
         }
+    }
+
+    private fun pulseOverlayGlow(speaking: Boolean) {
+        val box = overlay ?: return
+        val dark = isSystemDark()
+        val glowColor = if (speaking) {
+            if (dark) Color.argb(120, 168, 199, 250) else Color.argb(95, 11, 87, 208)
+        } else {
+            if (dark) Color.argb(90, 0, 0, 0) else Color.argb(45, 0, 0, 0)
+        }
+        val targetElev = dp(if (speaking) 12 else 7).toFloat()
+        box.outlineSpotShadowColor = glowColor
+        box.outlineAmbientShadowColor = glowColor
+        box.animate().translationZ(targetElev - box.elevation).setDuration(260L).start()
     }
 
     private fun fail(error: Throwable) {
@@ -395,13 +410,17 @@ class LiveCaptionService : Service() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            elevation = 8 * density
-            layoutTransition = android.animation.LayoutTransition()
+            elevation = 7 * density
+            layoutTransition = android.animation.LayoutTransition().apply {
+                enableTransitionType(android.animation.LayoutTransition.CHANGING)
+            }
             setPadding(dp(16), dp(8), dp(14), dp(14))
             background = GradientDrawable().apply {
                 setColor(Color.argb(240, 27, 29, 34))
                 cornerRadius = 24 * density
             }
+            alpha = 0f
+            translationY = dp(16).toFloat()
             addView(handleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(contentRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -436,6 +455,7 @@ class LiveCaptionService : Service() {
                     touchX = event.rawX
                     touchY = event.rawY
                     dragging = false
+                    view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(110L).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - touchX
@@ -450,6 +470,12 @@ class LiveCaptionService : Service() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.3f))
+                        .start()
                     if (dragging) {
                         val metrics = resources.displayMetrics
                         val centeredX = (metrics.widthPixels - params.width) / 2
@@ -472,6 +498,12 @@ class LiveCaptionService : Service() {
             true
         }
         windows.addView(box, params)
+        box.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(280L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
         overlay = box
         overlayParams = params
         captionView = text
