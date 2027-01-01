@@ -426,15 +426,15 @@ private fun CaptionAddonSetupScreen() {
                     when {
                         current != null -> PetalGroupProgressRow(
                             icon = Icons.Rounded.Download,
-                            title = "English speech model (Vosk)",
+                            title = "Speech model (tinyasr)",
                             subtitle = "Downloading…",
                             progress = current,
                             valueLabel = "${(current * 100).toInt()}%",
                         )
                         modelReady -> PetalGroupActionRow(
                             icon = Icons.Rounded.Delete,
-                            title = "English speech model (Vosk)",
-                            subtitle = "Installed (~40 MB). Works fully offline.",
+                            title = "Speech model (tinyasr)",
+                            subtitle = "Installed (~35 MB + VAD). Works fully offline.",
                             actionLabel = if (running) null else "Delete",
                             danger = true,
                             enabled = !running,
@@ -445,8 +445,8 @@ private fun CaptionAddonSetupScreen() {
                         )
                         else -> PetalGroupActionRow(
                             icon = Icons.Rounded.Download,
-                            title = "English speech model (Vosk)",
-                            subtitle = "About 40 MB, one-time download from alphacephei.com",
+                            title = "Speech model (tinyasr)",
+                            subtitle = "About 35 MB, one-time download from HuggingFace",
                             actionLabel = "Download",
                             onClick = {
                                 error = null

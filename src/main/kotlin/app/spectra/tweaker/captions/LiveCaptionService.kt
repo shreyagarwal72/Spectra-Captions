@@ -32,9 +32,7 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
+import org.json.JSONArray
 import kotlin.concurrent.thread
 
 /** Captions the phone's own playback fully on-device. Audio is never saved or sent anywhere. */
@@ -107,16 +105,19 @@ class LiveCaptionService : Service() {
     }
 
     private fun recognize(audio: AudioRecord) {
-        val path = CaptionModelStore.modelDir(this).absolutePath
+        val lang = CaptionModelStore.selectedLang(this)
+        val asrPath = CaptionModelStore.modelFile(this, lang).absolutePath
+        val vadPath = CaptionModelStore.vadFile(this).absolutePath
         thread(name = "live-caption") {
             try {
-                Model(path).use { model ->
-                    Recognizer(model, SAMPLE_RATE.toFloat()).use { recognizer ->
+                TinyAsrEngine.loadModel(asrPath, vadPath).use { model ->
+                    model.newSession(lang = lang, beam = 1, lowCpu = true).use { session ->
                         if (!active) return@use
                         audio.startRecording()
                         show("Listening…")
                         val buffer = ShortArray(SAMPLE_RATE / 5)
-                        var previous = ""
+                        val floatBuf = FloatArray(buffer.size)
+                        val committed = StringBuilder()
                         var lastSpeechMs = System.currentTimeMillis()
                         var showingMusicTag = false
                         while (active) {
@@ -125,29 +126,27 @@ class LiveCaptionService : Service() {
                             if (count == 0) continue
                             var energySum = 0L
                             for (i in 0 until count) {
-                                val s = buffer[i].toLong()
-                                energySum += s * s
+                                val s = buffer[i]
+                                floatBuf[i] = s / 32768f
+                                val sl = s.toLong()
+                                energySum += sl * sl
                             }
                             val rms = kotlin.math.sqrt(energySum.toDouble() / count)
-                            if (recognizer.acceptWaveForm(buffer, count)) {
-                                val text = JSONObject(recognizer.result).optString("text")
-                                if (text.isNotBlank()) {
-                                    previous = text
-                                    lastSpeechMs = System.currentTimeMillis()
-                                    showingMusicTag = false
-                                    show(text)
-                                }
-                            } else {
-                                val partial = JSONObject(recognizer.partialResult).optString("partial")
-                                if (partial.isNotBlank()) {
-                                    lastSpeechMs = System.currentTimeMillis()
-                                    showingMusicTag = false
-                                    show("$previous $partial".trim())
-                                } else if (rms > 350.0 && System.currentTimeMillis() - lastSpeechMs > 2500L && !showingMusicTag) {
-                                    showingMusicTag = true
-                                    show("\u266A [Music / Audio]")
-                                }
+                            val json = session.push(floatBuf, count)
+                            val partial = applyEvents(json, committed)
+                            val display = (committed.toString() + if (partial.isNotBlank()) " $partial" else "").trim()
+                            if (display.isNotBlank()) {
+                                lastSpeechMs = System.currentTimeMillis()
+                                showingMusicTag = false
+                                show(display)
+                            } else if (rms > 350.0 && System.currentTimeMillis() - lastSpeechMs > 2500L && !showingMusicTag) {
+                                showingMusicTag = true
+                                show("\u266A [Music / Audio]")
                             }
+                        }
+                        runCatching {
+                            val tail = session.finish()
+                            applyEvents(tail, committed)
                         }
                     }
                 }
@@ -157,6 +156,44 @@ class LiveCaptionService : Service() {
                 runCatching { audio.release() }
             }
         }
+    }
+
+    private fun applyEvents(json: String?, committed: StringBuilder): String {
+        if (json.isNullOrBlank()) return ""
+        val events = runCatching { JSONArray(json) }.getOrNull() ?: return ""
+        val partial = StringBuilder()
+        for (i in 0 until events.length()) {
+            val ev = events.optJSONObject(i) ?: continue
+            when (ev.optString("type")) {
+                "commit" -> {
+                    val words = ev.optJSONArray("words") ?: continue
+                    for (w in 0 until words.length()) {
+                        val txt = words.optJSONObject(w)?.optString("text").orEmpty()
+                        if (txt.isNotEmpty()) {
+                            if (committed.isNotEmpty() && !txt.startsWith(" ")) committed.append(' ')
+                            committed.append(txt.trim())
+                        }
+                    }
+                    if (committed.length > MAX_CHARS * 2) {
+                        committed.delete(0, committed.length - MAX_CHARS)
+                    }
+                }
+                "partial" -> {
+                    partial.setLength(0)
+                    for (key in listOf("open", "tail")) {
+                        val words = ev.optJSONArray(key) ?: continue
+                        for (w in 0 until words.length()) {
+                            val txt = words.optJSONObject(w)?.optString("text").orEmpty()
+                            if (txt.isNotEmpty()) {
+                                if (partial.isNotEmpty()) partial.append(' ')
+                                partial.append(txt.trim())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return partial.toString()
     }
 
     private fun show(text: String) {

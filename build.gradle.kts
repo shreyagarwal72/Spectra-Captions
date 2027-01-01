@@ -24,6 +24,19 @@ android {
             abiFilters += providers.gradleProperty("CAPTIONS_ABI").map { listOf(it) }
                 .getOrElse(listOf("arm64-v8a", "armeabi-v7a"))
         }
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -98,6 +111,5 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.graphics.shapes)
 
-    implementation(libs.vosk.android)
     implementation(libs.colorpicker.compose)
 }
