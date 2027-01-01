@@ -109,7 +109,7 @@ class LiveCaptionService : Service() {
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         return AudioRecord.Builder()
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(minimum, SAMPLE_RATE))
+            .setBufferSizeInBytes(maxOf(minimum, SAMPLE_RATE * 2))
             .setAudioPlaybackCaptureConfig(capture)
             .build()
     }
@@ -121,11 +121,12 @@ class LiveCaptionService : Service() {
         thread(name = "live-caption") {
             try {
                 TinyAsrEngine.loadModel(asrPath, vadPath).use { model ->
-                    model.newSession(lang = lang, beam = 1, lowCpu = true).use { session ->
+                    // beam = 0 uses tinyasr's default beam width (4) for higher-accuracy full-context commits.
+                    model.newSession(lang = lang, beam = 0, lowCpu = false).use { session ->
                         if (!active) return@use
                         audio.startRecording()
                         show("Listening…")
-                        val buffer = ShortArray(SAMPLE_RATE / 5)
+                        val buffer = ShortArray(SAMPLE_RATE / 10)
                         val floatBuf = FloatArray(buffer.size)
                         val committed = StringBuilder()
                         var lastSpeechMs = System.currentTimeMillis()
@@ -177,33 +178,40 @@ class LiveCaptionService : Service() {
             when (ev.optString("type")) {
                 "commit" -> {
                     val words = ev.optJSONArray("words") ?: continue
-                    for (w in 0 until words.length()) {
-                        val txt = words.optJSONObject(w)?.optString("text").orEmpty()
-                        if (txt.isNotEmpty()) {
-                            if (committed.isNotEmpty() && !txt.startsWith(" ")) committed.append(' ')
-                            committed.append(txt.trim())
-                        }
-                    }
+                    appendWords(committed, words)
                     if (committed.length > MAX_CHARS * 2) {
                         committed.delete(0, committed.length - MAX_CHARS)
                     }
+                }
+                "replace" -> {
+                    val words = ev.optJSONArray("words") ?: continue
+                    committed.setLength(0)
+                    appendWords(committed, words)
                 }
                 "partial" -> {
                     partial.setLength(0)
                     for (key in listOf("open", "tail")) {
                         val words = ev.optJSONArray(key) ?: continue
-                        for (w in 0 until words.length()) {
-                            val txt = words.optJSONObject(w)?.optString("text").orEmpty()
-                            if (txt.isNotEmpty()) {
-                                if (partial.isNotEmpty()) partial.append(' ')
-                                partial.append(txt.trim())
-                            }
-                        }
+                        appendWords(partial, words)
                     }
                 }
             }
         }
         return partial.toString()
+    }
+
+    private fun appendWords(target: StringBuilder, words: JSONArray) {
+        val noSpaceBefore = setOf('.', ',', '!', '?', ';', ':', ')', ']', '”', '’', '।')
+        for (w in 0 until words.length()) {
+            val raw = words.optJSONObject(w)?.optString("text").orEmpty()
+            val txt = raw.trim()
+            if (txt.isEmpty()) continue
+            val attach = txt[0] in noSpaceBefore || raw.startsWith("…")
+            if (target.isNotEmpty() && !attach && !target.endsWith(" ")) {
+                target.append(' ')
+            }
+            target.append(txt)
+        }
     }
 
     private fun isSystemDark(): Boolean =

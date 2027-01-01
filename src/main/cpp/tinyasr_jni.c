@@ -1,8 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _GNU_SOURCE
 #include <jni.h>
+#include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "tinyasr.h"
+
+/* Pin calling thread to the phone's fastest CPU cluster so tinyasr's worker threads inherit it. */
+static int pin_to_big_cores(void) {
+    int cap[CPU_SETSIZE], n = 0, max = 0, big = 0;
+    for (; n < CPU_SETSIZE; n++) {
+        char path[64];
+        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
+        FILE *f = fopen(path, "r");
+        if (!f) break;
+        if (fscanf(f, "%d", &cap[n]) != 1) cap[n] = 0;
+        fclose(f);
+        if (cap[n] > max) max = cap[n];
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) {
+        if (max > 0 && cap[i] * 10 >= max * 9) {
+            CPU_SET(i, &set);
+            big++;
+        }
+    }
+    if (big > 0) sched_setaffinity(0, sizeof(set), &set);
+    return big;
+}
 
 JNIEXPORT jint JNICALL
 Java_app_spectra_tweaker_captions_TinyAsrEngine_nativeVersion(JNIEnv *env, jclass clazz) {
@@ -28,7 +55,8 @@ Java_app_spectra_tweaker_captions_TinyAsrEngine_nativeLoad(
         if (ex) (*env)->ThrowNew(env, ex, err[0] ? err : "tinyasr_load_file failed");
         return 0;
     }
-    tinyasr_set_threads(m, 2);
+    int big = pin_to_big_cores();
+    tinyasr_set_threads(m, big > 0 ? (uint32_t)big : 2);
     return (jlong)(uintptr_t)m;
 }
 

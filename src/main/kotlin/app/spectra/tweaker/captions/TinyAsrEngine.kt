@@ -26,7 +26,7 @@ object TinyAsrEngine {
     }
 
     class TinyAsrModel internal constructor(@Volatile private var handle: Long) : Closeable {
-        fun newSession(lang: String, beam: Int = 1, lowCpu: Boolean = true): TinyAsrSession {
+        fun newSession(lang: String, beam: Int = 0, lowCpu: Boolean = false): TinyAsrSession {
             check(handle != 0L) { "Model already closed" }
             val s = nativeSessionNew(handle, lang, beam, lowCpu)
             check(s != 0L) { "Failed to start tinyasr session for '$lang'" }
