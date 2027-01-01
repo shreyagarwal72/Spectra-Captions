@@ -3,7 +3,7 @@
 
     <permission
         android:name="app.spectra.tweaker.permission.CAPTION_CONTROL"
-        android:protectionLevel="signature" />
+        android:protectionLevel="normal" />
 
     <uses-permission android:name="app.spectra.tweaker.permission.CAPTION_CONTROL" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
